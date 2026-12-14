@@ -318,7 +318,7 @@ def _get_expanded_events(
     Unlike FindItem (which returns only master items for recurring series),
     this returns every individual occurrence within the date range.
 
-    Requires client.user_email to be set (done by the login tool).
+    Requires client.user_email to be set.
     """
     if not client.user_email:
         return []
