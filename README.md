@@ -2,24 +2,20 @@
 
 # OWA Exchange MCP Server
 
-MCP (Model Context Protocol) server for any Microsoft Exchange / OWA (Outlook Web Access) deployment. Gives LLM agents access to email, calendar, directory search, folders, availability, and meeting analytics via 30 tools.
+MCP (Model Context Protocol) server for any Microsoft Exchange / OWA (Outlook Web Access) deployment. Gives LLM agents access to email, calendar, directory search, folders, availability, and meeting analytics via 29 tools.
 
 Works with any on-premise or hosted Exchange server that exposes OWA.
 
 ## Quick Start
 
 ```bash
-# Copy and edit the MCP config with your OWA URL
-cp .mcp.json.example .mcp.json
+# Install the MCP server with browser login support
+pip install -e ".[auth]"
+playwright install chromium
 
-# One-time: set up encrypted credentials
-python3 login.py --setup
-
-# Login (opens headless browser, 2FA approval required)
-python3 login.py
-
-# Install the MCP server
-pip install -e .
+# Sign in interactively (opens Chromium to your OWA URL for SSO/MFA)
+export EXCHANGE_OWA_URL=https://owa.example.com
+exchange-mcp-login          # or: python3 login.py
 ```
 
 ## Install
@@ -83,36 +79,30 @@ Add to your MCP client config. Replace `https://owa.example.com` with your OWA U
 
 ## Login
 
-### Option A: Via MCP tool (recommended)
-
-The `login` tool handles credential setup and authentication within the MCP session — no separate terminal needed.
-
-First time (setup + login):
-```
-login(master_password="...", username="user@example.com", password="...")
-```
-
-Subsequent logins (decrypts stored credentials):
-```
-login(master_password="...")
-```
-
-### Option B: Via CLI
+Run the interactive login CLI from a terminal:
 
 ```bash
-python3 login.py --setup   # First time: save encrypted credentials
-python3 login.py            # Login with 2FA
+export EXCHANGE_OWA_URL=https://owa.example.com
+exchange-mcp-login
+# or from a checkout:
+python3 login.py
 ```
 
-Both methods:
-1. Open a headless browser to your OWA URL
-2. Submit credentials
-3. Wait for 2FA approval (up to 90 seconds)
-4. Save encrypted session cookies to `session-cookies.txt`
+Optional flags:
 
-Credentials and session cookies are encrypted at rest with AES-256 (PBKDF2 key derivation, 480k iterations).
+- `--owa-url URL` — Base OWA URL (defaults to `EXCHANGE_OWA_URL`)
+- `--cookie-file PATH` — Where to save session cookies (defaults to `EXCHANGE_COOKIE_FILE` or `session-cookies.txt`)
+- `--timeout SECONDS` — Maximum time to wait for sign-in (default: `300`)
 
-## Tools (30)
+How it works:
+1. Opens a visible Chromium browser window to `{EXCHANGE_OWA_URL}/owa/`
+2. You complete your corporate SSO / MFA flow interactively (works with Entra ID, Okta, Ping, ADFS, passkeys, number-matching MFA, TOTP, SMS, etc.)
+3. Waits until the browser lands back on the OWA host with an active `X-OWA-CANARY` cookie
+4. Saves only the OWA-origin session cookies to `session-cookies.txt` with `0600` permissions
+
+When your session expires, re-run `exchange-mcp-login` (or `python3 login.py`) in a terminal — the running MCP server automatically reloads the refreshed cookie file on the next request.
+
+## Tools (29)
 
 ### Email (10)
 | Tool | Description |
@@ -167,19 +157,14 @@ Credentials and session cookies are encrypted at rest with AES-256 (PBKDF2 key d
 | `get_meeting_stats` | Meeting count statistics for multiple people |
 | `get_meeting_contacts` | Connection matrix — who you meet with most |
 
-### Auth (1)
-| Tool | Description |
-|---|---|
-| `login` | Authenticate to OWA (credential setup + 2FA login) |
-
 ## Files
 
 ```
-login.py                  # Browser-based 2FA login (standalone CLI)
+login.py                  # Thin CLI wrapper for interactive browser login
 exchange_mcp/
   server.py               # FastMCP server entry point
   owa_client.py           # OWA HTTP client
-  auth.py                 # Async login logic (shared by MCP tool)
+  login_cli.py            # Interactive headed-browser Playwright login CLI
   tools/
     email.py              # Email tools
     calendar.py           # Calendar tools
@@ -187,19 +172,13 @@ exchange_mcp/
     folders.py            # Folder management & session check
     availability.py       # Free time / meeting time
     analytics.py          # Meeting stats & contacts
-    auth.py               # Login tool
 pyproject.toml            # Package config
 ```
 
-## Warning
-
-Every Exchange / OWA deployment has its own authentication setup — some require 2FA (push notifications, TOTP, SMS), others use single-factor login or SSO. The login logic in this project (`login.py` and `exchange_mcp/auth.py`) is written for a specific 2FA flow (mobile push approval). If your OWA server uses a different 2FA method or no 2FA at all, you will need to modify or remove the login logic to match your environment.
-
 ## Security
 
-- Credentials and session cookies encrypted with AES-256-Fernet
-- Master password never stored
-- PBKDF2 with 480,000 iterations for key derivation
-- Credential and cookie files have `0600` permissions
-- Cookies decrypted into memory only — never written to disk as plaintext (via MCP tool)
-- Session cookies never transmitted except to your OWA server
+- Corporate passwords are never stored on disk and never passed through the LLM
+- Authentication happens directly in a local Chromium window against your identity provider
+- Only cookies scoped to your OWA origin are saved (IdP/SSO cookies from other domains are excluded)
+- Session cookie file is written with `0600` (owner read/write only) permissions
+- Session cookies are only transmitted to your configured OWA server

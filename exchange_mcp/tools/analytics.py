@@ -269,7 +269,7 @@ def get_meeting_contacts(
     # to count subject occurrences (handles recurring meetings)
     own_email = client.user_email.lower() if client.user_email else ""
     if not own_email:
-        return json.dumps({"error": "User email not available. Call the login tool first."})
+        return json.dumps({"error": "User email not available on the OWA client."})
 
     folder_id = client.get_folder_id("calendar")
     if not folder_id:

@@ -19,10 +19,11 @@ Homepage = "https://github.com/nhype/owa-exchange-mcp"
 Repository = "https://github.com/nhype/owa-exchange-mcp"
 
 [project.optional-dependencies]
-auth = ["cryptography", "playwright"]
+auth = ["playwright"]
 
 [project.scripts]
 exchange-mcp-server = "exchange_mcp.server:main"
+exchange-mcp-login = "exchange_mcp.login_cli:main"
 
 [build-system]
 requires = ["setuptools>=68.0"]

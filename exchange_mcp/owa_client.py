@@ -72,15 +72,18 @@ class OWAClient:
         """Read session-cookies.txt (name=value per line) and extract X-OWA-CANARY."""
         if not self.cookie_file.exists():
             raise SessionExpiredError(
-                f"Cookie file not found: {self.cookie_file}. Call the login tool first."
+                f"Cookie file not found: {self.cookie_file}. "
+                "Run `exchange-mcp-login` (or `python3 login.py`) first."
             )
 
         raw = self.cookie_file.read_text().strip()
 
-        # Detect encrypted cookie file (Fernet tokens start with gAAAAA)
+        # Detect legacy Fernet-encrypted cookie file (tokens start with gAAAAA)
         if raw.startswith("gAAAAA"):
             raise SessionExpiredError(
-                "Cookie file is encrypted. Call the login tool to decrypt and restore the session."
+                "Cookie file uses legacy encryption that is no longer supported. "
+                "Re-run `exchange-mcp-login` (or `python3 login.py`) to generate "
+                "a fresh session cookie file."
             )
 
         cookies: dict[str, str] = {}
@@ -90,7 +93,10 @@ class OWAClient:
                 cookies[name] = value
 
         if not cookies:
-            raise SessionExpiredError("Cookie file is empty. Call the login tool first.")
+            raise SessionExpiredError(
+                "Cookie file is empty. "
+                "Run `exchange-mcp-login` (or `python3 login.py`) first."
+            )
 
         self._cookies = cookies
         self._canary = cookies.get("X-OWA-CANARY", "")
@@ -104,10 +110,10 @@ class OWAClient:
             self._load_cookies()
 
     def reload_cookies(self) -> None:
-        """Force-reload cookies from disk (e.g. after re-login).
+        """Force-reload cookies from disk (e.g. after re-running login).
 
         Preserves the existing in-memory session if reloading fails
-        (e.g. cookie file is encrypted or missing).
+        (e.g. cookie file is missing or invalid).
         """
         old_cookies = self._cookies
         old_canary = self._canary
@@ -125,11 +131,7 @@ class OWAClient:
             raise
 
     def load_cookies_from_string(self, cookies_str: str) -> None:
-        """Load cookies from a decrypted name=value string (one per line).
-
-        Used by the login tool to inject cookies directly into memory
-        without writing plaintext to disk.
-        """
+        """Load cookies from a name=value string (one per line)."""
         cookies: dict[str, str] = {}
         for line in cookies_str.strip().split("\n"):
             if "=" in line:
@@ -174,7 +176,9 @@ class OWAClient:
                     raise
 
         # Should not reach here, but just in case
-        raise SessionExpiredError("Session expired. Run login.py to login again.")
+        raise SessionExpiredError(
+            "Session expired. Run `exchange-mcp-login` (or `python3 login.py`) to sign in again."
+        )
 
     def _do_request(self, action: str, payload: dict, *, timeout: int = 30) -> dict:
         """Execute a single OWA API request (no retry)."""
@@ -249,7 +253,9 @@ class OWAClient:
                 else:
                     raise
 
-        raise SessionExpiredError("Session expired. Run login.py to login again.")
+        raise SessionExpiredError(
+            "Session expired. Run `exchange-mcp-login` (or `python3 login.py`) to sign in again."
+        )
 
     def _do_request_header_payload(
         self, action: str, payload: dict, *, timeout: int = 30

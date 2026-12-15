@@ -8,44 +8,42 @@ Exchange MCP is a Model Context Protocol server for any Microsoft Exchange / OWA
 
 ## Configuration
 
-The server requires two environment variables:
+The server uses two environment variables:
 
 - `EXCHANGE_OWA_URL` — Base URL of the OWA instance (e.g. `https://owa.example.com`)
 - `EXCHANGE_COOKIE_FILE` — (optional) Path to session cookies file. Defaults to `session-cookies.txt` next to the package.
 
 ## Structure
 
-- `login.py` — Browser-based login via 2FA, saves session cookies
-- `exchange_mcp/` — MCP server package (20 tools)
+- `login.py` — Thin executable wrapper calling `exchange_mcp.login_cli:main`
+- `exchange_mcp/` — MCP server package (29 tools)
   - `server.py` — FastMCP server with lifespan context (tolerates missing cookies at startup)
   - `owa_client.py` — Centralized OWA HTTP client
-  - `auth.py` — Async Playwright login logic, cookie encryption/decryption (reuses crypto from `login.py`)
-  - `tools/` — Tool modules: email, calendar, people, folders, availability, analytics, auth
+  - `login_cli.py` — Interactive headed-browser Playwright login CLI (`exchange-mcp-login`)
+  - `tools/` — Tool modules: email, calendar, people, folders, availability, analytics
 
 ## Running
 
 ```bash
 export EXCHANGE_OWA_URL=https://owa.example.com
 
-python3 login.py --setup   # One-time credential setup
-python3 login.py            # Login (creates session-cookies.txt)
-pip install -e .             # Install MCP server
-exchange-mcp-server          # Run MCP server (stdio transport)
+pip install -e ".[auth]"      # Install MCP server + Playwright for interactive login
+playwright install chromium   # One-time Chromium download for Playwright
+exchange-mcp-login            # Interactive browser login (or: python3 login.py)
+exchange-mcp-server           # Run MCP server (stdio transport)
 ```
 
-Dependencies: `mcp`, `requests`, `cryptography`, `playwright` (for login).
+Dependencies: `mcp`, `requests`, `playwright` (optional `[auth]` extra for interactive login).
 
 ## Architecture
 
-**Session-based workflow**: `login.py` (CLI) or the `login` MCP tool authenticates via browser-based 2FA and saves encrypted cookies to `session-cookies.txt`. The `login` tool decrypts cookies into memory; the server never reads plaintext cookies from disk. The server starts without cookies; the `login` tool can authenticate within the MCP session.
+**Session-based workflow**: `exchange-mcp-login` (or `python3 login.py`) opens a headed Chromium window to `{EXCHANGE_OWA_URL}/owa/` so the user can complete any corporate SSO/MFA flow interactively. Once the browser returns to the OWA host with an `X-OWA-CANARY` cookie, only OWA-origin cookies are saved to `session-cookies.txt` with `0600` permissions. Passwords are never stored on disk or passed to the LLM. The MCP server starts even if cookies are missing, and automatically reloads `session-cookies.txt` on session expiry if the user re-runs login in a terminal.
 
 **OWA JSON API pattern**:
-1. Decrypt cookies from `session-cookies.txt` (encrypted with master password)
+1. Load cookies from `session-cookies.txt` (`name=value` per line, mode `0600`)
 2. Extract `X-OWA-CANARY` token for CSRF protection
 3. POST JSON to `$EXCHANGE_OWA_URL/owa/service.svc?action=<ACTION>`
 4. Request bodies use EWS `__type` annotations (e.g. `"CalendarItem:#Exchange"`)
-5. HTTP 401/440 = session expired → call the `login` tool or rerun `login.py`
+5. HTTP 401/440 = session expired → reload cookies once; if still expired, prompt user to rerun `exchange-mcp-login` / `python3 login.py`
 
 **RequestServerVersion**: `Exchange2013` for reads, `V2017_08_18` for writes.
-
-**Encryption**: PBKDF2-HMAC-SHA256 (480,000 iterations) + AES-256-Fernet for stored credentials and session cookies.
